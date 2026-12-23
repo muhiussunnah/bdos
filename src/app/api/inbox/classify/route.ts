@@ -11,7 +11,6 @@ interface Classification {
   confidence: number;
   needs_human: boolean;
   summary: string;
-  draft: { subject: string; body: string } | null;
 }
 
 export async function POST(req: Request) {
@@ -70,7 +69,7 @@ export async function POST(req: Request) {
 
   await supabase.from('messages').update({
     category: c.category, needs_human: c.needs_human,
-    ai_meta: { ...((msg.ai_meta as Record<string, unknown>) || {}), confidence: c.confidence, summary: c.summary, draft: c.draft },
+    ai_meta: { ...((msg.ai_meta as Record<string, unknown>) || {}), confidence: c.confidence, summary: c.summary },
   }).eq('id', messageId);
 
   // A positive/meeting reply nudges the lead forward.

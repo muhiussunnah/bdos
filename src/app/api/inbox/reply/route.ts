@@ -14,8 +14,10 @@ export async function POST(req: Request) {
   if (ctx instanceof Response) return ctx;
   const { supabase, userId } = ctx;
 
-  const { messageId, subject, body, to: toIn } = await req.json().catch(() => ({}));
+  const { messageId, subject, body, to: toIn, fromDraft } = await req.json().catch(() => ({}));
   if (!messageId || !subject || !body) return bad('messageId, subject and body are required');
+  // an AI draft marks what it could not know as [[…]]; that must never reach a customer
+  if (/\[\[[\s\S]*?\]\]/.test(String(body))) return bad('Fill in the part marked [[ … ]] before sending.', 422);
 
   const { data: inbound } = await supabase.from('messages').select('*').eq('id', messageId).single();
   if (!inbound) return bad('Message not found', 404);
@@ -47,7 +49,7 @@ export async function POST(req: Request) {
       subject, body, status: 'sent', to_email: to, from_email: from,
       provider_message_id: sent.id, sent_at: new Date().toISOString(),
       // written and sent by a person from the conversation view — not the agent
-      ai_meta: { manual: true, mode: 'reply', by: senderName(from), reply_to: messageId },
+      ai_meta: { manual: true, mode: 'reply', by: senderName(from), reply_to: messageId, ...(fromDraft ? { from_draft: true } : {}) },
     });
   } catch (e) {
     return bad(e instanceof Error ? e.message : 'Send failed', 502);

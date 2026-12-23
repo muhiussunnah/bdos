@@ -2,11 +2,12 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { toast } from 'sonner';
-import { Check, Loader2, ExternalLink, KeyRound, Mail, SlidersHorizontal, CircleCheck, Star, Trash2, Plus, CalendarDays, Video, Link2, Copy } from 'lucide-react';
+import { Check, Loader2, ExternalLink, KeyRound, Mail, SlidersHorizontal, CircleCheck, Star, Trash2, Plus, CalendarDays, Video, Link2, Copy, Building2 } from 'lucide-react';
 import { meetingSettings, DURATIONS, DEFAULT_TZ, providerOf, PROVIDER_LABEL, type SenderMeeting } from '@/lib/meetings';
 import { useApp } from '@/components/providers/AppProvider';
 import { useDialogs } from '@/components/providers/DialogProvider';
 import { Card, Thinking } from '@/components/ui';
+import { BrandTab } from '@/components/settings/BrandTab';
 import { SecretInput } from '@/components/SecretInput';
 import { PROVIDERS, LANGS, type ProviderKey } from '@/lib/constants';
 import { sendersFrom } from '@/lib/email/resend';
@@ -17,8 +18,8 @@ type Secrets = Record<string, { has: boolean; hint: string; key: string; meta: R
 
 export default function SettingsPage() {
   const { user, supabase, settings, refreshSettings } = useApp();
-  const [tab, setTab] = useState<'ai' | 'email' | 'meetings' | 'workspace'>('ai');
-  useEffect(() => { try { const t = new URLSearchParams(window.location.search).get('tab'); if (t === 'meetings' || t === 'email' || t === 'workspace' || t === 'ai') setTab(t); } catch { /* ignore */ } }, []);
+  const [tab, setTab] = useState<'ai' | 'brand' | 'email' | 'meetings' | 'workspace'>('ai');
+  useEffect(() => { try { const t = new URLSearchParams(window.location.search).get('tab'); if (t === 'brand' || t === 'meetings' || t === 'email' || t === 'workspace' || t === 'ai') setTab(t); } catch { /* ignore */ } }, []);
   const [secrets, setSecrets] = useState<Secrets>({});
   const [loading, setLoading] = useState(true);
 
@@ -38,8 +39,8 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="inline-flex rounded-[11px] border border-line bg-surface-2 p-[3px]">
-        {([['ai', 'AI Providers', KeyRound], ['email', 'Email', Mail], ['meetings', 'Meetings', CalendarDays], ['workspace', 'Workspace', SlidersHorizontal]] as const).map(([k, label, Ico]) => (
+      <div className="inline-flex flex-wrap rounded-[11px] border border-line bg-surface-2 p-[3px]">
+        {([['ai', 'AI Providers', KeyRound], ['brand', 'Brand Profile', Building2], ['email', 'Email', Mail], ['meetings', 'Meetings', CalendarDays], ['workspace', 'Workspace', SlidersHorizontal]] as const).map(([k, label, Ico]) => (
           <button key={k} onClick={() => setTab(k)}
             className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-[12.5px] font-bold transition ${tab === k ? 'bg-ink text-bg' : 'text-dim'}`}>
             <Ico size={14} /> {label}
@@ -48,6 +49,7 @@ export default function SettingsPage() {
       </div>
 
       {tab === 'ai' && <AITab secrets={secrets} reload={load} />}
+      {tab === 'brand' && <BrandTab />}
       {tab === 'email' && <EmailTab secrets={secrets} reload={load} settings={settings} refreshSettings={refreshSettings} />}
       {tab === 'meetings' && <MeetingsTab settings={settings} refreshSettings={refreshSettings} />}
       {tab === 'workspace' && <WorkspaceTab settings={settings} refreshSettings={refreshSettings} />}

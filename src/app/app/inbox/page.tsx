@@ -23,7 +23,7 @@ import { nameFromEmail, otherReplier, setPrimaryContact } from '@/lib/sales';
 import { LeadPicker } from '@/components/LeadPicker';
 import { SenderFilter, useSenderFilter, messageMatchesSender, ownAddressOf, ALL_SENDERS } from '@/components/SenderFilter';
 import { DateRangeSelect, ExportButton, useDateFilter } from '@/components/DateRange';
-import { buildThreads, rangeBounds, inRange, rangeLabel, splitQuoted, stamp, type Thread } from '@/lib/threads';
+import { buildThreads, rangeBounds, inRange, rangeLabel, splitQuoted, draftOf, stamp, type Thread } from '@/lib/threads';
 import { exportLeads, exportThreads } from '@/lib/export';
 import { promoteScheduled } from '@/lib/scheduled';
 import { fetchAll, MAX_MESSAGES } from '@/lib/fetchAll';
@@ -474,6 +474,7 @@ function ThreadList({ threads, q, empty, menuFor, onOpen, folders, stars, extraI
               <div className="flex items-center gap-2">
                 <span className="truncate font-bold text-ink">{t.lead?.company_name || t.counterpart}</span>
                 {t.theirTurn && <span className="inline-flex flex-none items-center gap-1.5 rounded-md px-1.5 py-px text-[10px] font-bold uppercase tracking-wide" style={{ background: 'var(--amber-soft)', color: 'var(--amber)' }}><span className="live-dot" style={{ width: 5, height: 5 }} />Your turn</span>}
+                {t.theirTurn && draftOf(t.lastInbound) && <span className="inline-flex flex-none items-center gap-1 rounded-md px-1.5 py-px text-[10px] font-bold uppercase tracking-wide" style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }} title="An AI draft is waiting for you to check. It has not been sent."><Sparkles size={10} /> Draft ready</span>}
                 {t.lead && <span className={`stagetag s-${t.lead.stage} hidden sm:inline`}>{stageLabel(t.lead.stage)}</span>}
               </div>
               <div className="truncate text-[12px] text-dim">{t.last.direction === 'inbound' ? '' : 'You: '}{t.last.subject ? `${t.last.subject} — ` : ''}{splitQuoted(t.last.body).fresh.replace(/\s+/g, ' ').slice(0, 120)}</div>

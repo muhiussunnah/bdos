@@ -70,17 +70,17 @@ Return strict JSON: {"subject": "...", "body": "..."} — body in ${lang}, with 
   };
 }
 
-// ── Inbox classification + optional auto-reply draft ────────────────────────
+// ── Inbox classification (reply drafts: lib/ai/replyDraft.ts) ───────────────
 export function classifyPrompt(p: Project, lead: Lead | null, replyText: string, knowledge?: string) {
   return {
     system: `${projectContext(p, knowledge)}
 
 You are an inbox-intelligence agent. Classify an incoming reply and decide who handles it.
 Categories: positive, interested, wants_info, meeting_request, referral, not_interested, unsubscribe, objection, pricing, partnership, human_review.
-The AI may draft an auto-reply ONLY when the message is simple and involves NO pricing, contract, partnership, exclusivity or strategic negotiation. In those sensitive cases set needs_human=true and draft is null.`,
+Set needs_human=true when the message involves pricing, contract, partnership, exclusivity or strategic negotiation.`,
     user: `Reply from ${lead?.company_name || 'a prospect'}:
 """${replyText.slice(0, 4000)}"""
-Return strict JSON: {"category","confidence"(0-1),"needs_human"(bool),"summary"(one line),"draft":{"subject","body"}|null}. Draft in ${langName(p.outreach_language)}.`,
+Return strict JSON: {"category","confidence"(0-1),"needs_human"(bool),"summary"(one line)}.`,
   };
 }
 

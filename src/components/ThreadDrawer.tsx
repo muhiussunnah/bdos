@@ -2,14 +2,15 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { Send, Loader2, Paperclip, ArrowDownLeft, ArrowUpRight, Sparkles, ExternalLink, Trash2, Phone, Link2, StickyNote, MailPlus, CalendarPlus, ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronDown, ChevronUp, UserCheck, Star } from 'lucide-react';
+import { Send, Loader2, Paperclip, ArrowDownLeft, ArrowUpRight, Sparkles, ExternalLink, Trash2, Phone, Link2, StickyNote, MailPlus, CalendarPlus, ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronDown, ChevronUp, UserCheck, Star, RefreshCw } from 'lucide-react';
 import { useApp } from '@/components/providers/AppProvider';
-import { Drawer } from '@/components/ui';
+import { Drawer, Thinking } from '@/components/ui';
 import { LinkLeadModal, useLeadLog, useSalesperson } from '@/components/sales/CallFlow';
 import { addrOf, nameFromEmail, otherReplier, setPrimaryContact } from '@/lib/sales';
 import { relTime } from '@/lib/utils';
 import { PIPELINE, stepOf, stageLabel } from '@/lib/pipeline';
-import { splitQuoted, type Thread } from '@/lib/threads';
+import { draftOf, splitQuoted, type Thread } from '@/lib/threads';
+import { brandProfileOf } from '@/lib/brandProfile';
 import type { Lead, Message, Stage } from '@/lib/types';
 
 /** Stage buttons under the reply box — same names as the pipeline cards. */
@@ -17,6 +18,9 @@ const MOVES = PIPELINE.filter((p) => p.key !== 'lead');
 
 type Order = 'newest' | 'oldest';
 const LS_ORDER = 'klientic.thread.order';
+
+type DraftState = { state: 'none' | 'writing' | 'ready' | 'skip' | 'error'; body: string; check: string; error?: string };
+const NO_DRAFT: DraftState = { state: 'none', body: '', check: '' };
 
 /**
  * Gmail-style conversation view: every message exchanged with this lead —
@@ -34,7 +38,13 @@ export function ThreadDrawer({ thread, onClose, onChange, onMove, onOpenLead, on
   starred?: boolean; onStar?: () => void;
 }) {
   const log = useLeadLog(onChange);
-  const { supabase } = useApp();
+  const { supabase, settings } = useApp();
+  const autoDraft = brandProfileOf(settings?.data).autoDraft;
+  const [draft, setDraft] = useState<DraftState>(NO_DRAFT);
+  /** the incoming email the box is answering right now */
+  const answering = useRef<string | null>(null);
+  /** the draft text last put into the reply box, so typed text is never overwritten */
+  const filled = useRef('');
   const { by } = useSalesperson(thread?.lead || null);
   const [replyTo, setReplyTo] = useState('');
   const [making, setMaking] = useState(false);
@@ -47,7 +57,41 @@ export function ThreadDrawer({ thread, onClose, onChange, onMove, onOpenLead, on
 
   useEffect(() => { try { if (localStorage.getItem(LS_ORDER) === 'oldest') setOrder('oldest'); } catch { /* ignore */ } }, []);
   const pickOrder = (o: Order) => { setOrder(o); try { localStorage.setItem(LS_ORDER, o); } catch { /* ignore */ } };
-  useEffect(() => { setReply(''); setLink(false); setReplyTo(''); }, [thread?.key]);
+  useEffect(() => { setReply(''); setLink(false); setReplyTo(''); filled.current = ''; }, [thread?.key]);
+
+  function fill(body: string) {
+    const previous = filled.current;
+    filled.current = body;
+    setReply((typed) => (!typed.trim() || typed === previous ? body : typed));
+  }
+
+  /** Ask for the AI draft of this email. It only goes into the box — sending stays a click by a person. */
+  async function writeDraft(id: string, force: boolean) {
+    setDraft({ ...NO_DRAFT, state: 'writing' });
+    try {
+      const res = await fetch('/api/inbox/draft', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messageId: id, force }) });
+      const d = await res.json().catch(() => ({})) as { draft?: string | null; check?: string; error?: string };
+      if (!res.ok) throw new Error(d.error || 'Could not write a draft');
+      if (answering.current !== id) return;
+      if (!d.draft) return setDraft({ ...NO_DRAFT, state: 'skip' });
+      setDraft({ state: 'ready', body: d.draft, check: d.check || '' });
+      fill(d.draft);
+    } catch (e) {
+      if (answering.current === id) setDraft({ ...NO_DRAFT, state: 'error', error: e instanceof Error ? e.message : 'Could not write a draft' });
+    }
+  }
+
+  // their turn → show the waiting draft, or write one now
+  const inboundId = thread?.theirTurn ? thread.lastInbound?.id || null : null;
+  useEffect(() => {
+    answering.current = inboundId;
+    setDraft(NO_DRAFT);
+    if (!inboundId) return;
+    const stored = draftOf(thread?.lastInbound);
+    if (stored) { setDraft({ state: 'ready', ...stored }); fill(stored.body); return; }
+    if ((thread?.lastInbound?.ai_meta as { draft_skip?: boolean } | null)?.draft_skip) { setDraft({ ...NO_DRAFT, state: 'skip' }); return; }
+    if (autoDraft) writeDraft(inboundId, false);
+  }, [inboundId]); // eslint-disable-line react-hooks/exhaustive-deps
   // open on the latest message: the top when newest-first, the bottom when oldest-first
   useEffect(() => {
     const t = setTimeout(() => (order === 'newest' ? topRef.current?.scrollIntoView({ block: 'start' }) : endRef.current?.scrollIntoView({ block: 'end' })), 80);
@@ -81,11 +125,12 @@ export function ThreadDrawer({ thread, onClose, onChange, onMove, onOpenLead, on
 
   async function send() {
     if (!reply.trim()) return toast.error('Write a reply');
+    if (/\[\[[\s\S]*?\]\]/.test(reply)) return toast.error('Fill in the part marked [[ … ]] before sending');
     setBusy(true);
     try {
       const subject = subjectBase ? `Re: ${subjectBase}` : `Re: ${title}`;
       if (thread!.lastInbound) {
-        const res = await fetch('/api/inbox/reply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messageId: thread!.lastInbound.id, subject, body: reply, to: to || undefined }) });
+        const res = await fetch('/api/inbox/reply', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messageId: thread!.lastInbound.id, subject, body: reply, to: to || undefined, fromDraft: draft.state === 'ready' }) });
         const d = await res.json(); if (!res.ok) throw new Error(d.error);
       } else {
         if (!thread!.leadId && !thread!.counterpart) throw new Error('No recipient');
@@ -116,7 +161,30 @@ export function ThreadDrawer({ thread, onClose, onChange, onMove, onOpenLead, on
               ) : <b className="text-ink">{to}</b>}
             </div>
           )}
-          <textarea className="input min-h-[96px]" value={reply} onChange={(e) => setReply(e.target.value)} placeholder={thread.theirTurn ? 'Answer them…' : 'Send a follow-up…'} />
+          {inboundId && (
+            <div className="flex flex-wrap items-center gap-2 text-[12px] text-dim">
+              {draft.state === 'writing' ? <Thinking label="Writing a draft the way you write…" />
+                : draft.state === 'ready' ? (
+                  <>
+                    <span className="inline-flex items-center gap-1 font-bold text-accent"><Sparkles size={13} /> AI draft</span>
+                    <span>Not sent. Check it, then press Send reply.</span>
+                    <span className="ml-auto flex gap-1.5">
+                      {reply !== draft.body && <button onClick={() => { filled.current = draft.body; setReply(draft.body); }} className="btn btn-ghost btn-sm">Use the draft</button>}
+                      <button onClick={() => writeDraft(inboundId, true)} className="btn btn-ghost btn-sm"><RefreshCw size={12} /> Rewrite</button>
+                      {reply && <button onClick={() => setReply('')} className="btn btn-ghost btn-sm">Clear</button>}
+                    </span>
+                    {draft.check && <span className="w-full" style={{ color: 'var(--amber)' }}>Check: {draft.check}</span>}
+                  </>
+                ) : (
+                  <>
+                    <button onClick={() => writeDraft(inboundId, true)} className="btn btn-ghost btn-sm"><Sparkles size={13} /> Draft with AI</button>
+                    {draft.state === 'skip' && <span>This looks like it needs no answer.</span>}
+                    {draft.state === 'error' && <span style={{ color: 'var(--red)' }}>{draft.error}</span>}
+                  </>
+                )}
+            </div>
+          )}
+          <textarea className={`input ${draft.state === 'ready' ? 'min-h-[170px]' : 'min-h-[96px]'}`} value={reply} onChange={(e) => setReply(e.target.value)} placeholder={thread.theirTurn ? 'Answer them…' : 'Send a follow-up…'} />
           <div className="flex flex-wrap items-center gap-2">
             <button onClick={send} disabled={busy} className="btn btn-accent">{busy ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />} Send reply</button>
             {onStar && (

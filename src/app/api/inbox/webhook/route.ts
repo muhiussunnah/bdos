@@ -1,13 +1,15 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/server';
 import { getReceivedEmail, htmlToText, sendersFrom } from '@/lib/email/resend';
 import { resolveAI, knowledgeFor } from '@/lib/ai/resolve';
 import { completeJSON } from '@/lib/ai/providers';
 import { classifyPrompt } from '@/lib/ai/prompts';
+import { writeReplyDraft, saveReplyDraft, isAutomatedMail } from '@/lib/ai/replyDraft';
+import { brandProfileOf } from '@/lib/brandProfile';
 import { rsvpFromSubject, RSVP_LABEL } from '@/lib/meetings';
 import { routeOne } from '@/lib/replyRouting';
 import { applyDeliveryProblem, resendLastEvent, type SentMessage } from '@/lib/deliverability';
-import type { Project, Lead, LeadData, ReplyCategory } from '@/lib/types';
+import type { Project, Lead, LeadData, Message, ReplyCategory } from '@/lib/types';
 
 export const runtime = 'edge';
 
@@ -22,7 +24,8 @@ export const runtime = 'edge';
  *      email in the owner's account (a Svix signature check runs too when
  *      RESEND_WEBHOOK_SECRET is set),
  *   3. link it to the matching lead, store it in the Inbox,
- *   4. let the agent classify it right away (best effort).
+ *   4. let the agent classify it right away (best effort),
+ *   5. after answering Resend, draft a reply for a person to check (never sent from here).
  */
 
 interface ReceivedEvent {
@@ -38,7 +41,6 @@ interface DeliveryEvent {
 
 interface Classification {
   category: ReplyCategory; confidence: number; needs_human: boolean; summary: string;
-  draft: { subject: string; body: string } | null;
 }
 
 const ignore = (reason: string) => NextResponse.json({ ok: true, ignored: reason });
@@ -172,7 +174,7 @@ export async function POST(req: Request) {
       const c = await completeJSON<Classification>({ ...ai, system, messages: [{ role: 'user', content: user }], temperature: 0.3, maxTokens: 900 });
       await admin.from('messages').update({
         category: c.category, needs_human: c.needs_human,
-        ai_meta: { source: 'resend', message_id: rfcId, route: route.how, attachments, confidence: c.confidence, summary: c.summary, draft: c.draft },
+        ai_meta: { source: 'resend', message_id: rfcId, route: route.how, attachments, confidence: c.confidence, summary: c.summary },
       }).eq('id', created.id);
       category = c.category;
       if (lead && ['positive', 'interested', 'meeting_request'].includes(c.category)) {
@@ -188,6 +190,18 @@ export async function POST(req: Request) {
     message: `Reply received from ${lead?.company_name || sender}${category ? ` · ${category}` : ''}`,
     meta: { messageId: created.id, leadId: lead?.id || null, auto: true },
   });
+
+  // 5. the draft takes a few more seconds, so it is written after Resend has its answer
+  if (brandProfileOf(ownRow?.data).autoDraft && !isAutomatedMail(subject, sender, mail.headers)) {
+    after(async () => {
+      try {
+        const { data: stored } = await admin.from('messages').select('*').eq('id', created.id).single();
+        if (stored) await saveReplyDraft(admin, created.id, await writeReplyDraft(admin, owner, stored as Message));
+      } catch {
+        // no draft now: the conversation asks for one when it is opened
+      }
+    });
+  }
 
   return NextResponse.json({ ok: true, messageId: created.id, leadId: lead?.id || null, category });
 }

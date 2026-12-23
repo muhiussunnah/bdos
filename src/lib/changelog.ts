@@ -27,6 +27,19 @@ export interface ChangeEntry {
 /** Newest first. Versions follow the rolling scheme above. */
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.4.1',
+    date: '2026-12-23',
+    title: 'Brand Profile · AI drafts for replies · no more automatic projects',
+    tag: 'feature',
+    notes: [
+      'Settings → Brand Profile: write down your company once (about, mission, vision, goals, what you offer, your usual “tell me more” answer, common questions, sign-off and writing rules).',
+      'When someone replies, the agent writes a draft answer from that profile and from the way you have answered before. It appears in the reply box marked “AI draft” and is never sent by itself: check it, change it and press Send reply. “Rewrite” gives a new one.',
+      'Every answer you send is used in the next drafts. Where the agent does not know something it writes [[what is missing]], and Klientic will not send until you have filled it in.',
+      'The Inbox shows “Draft ready” on conversations that have a draft waiting. Automatic drafting can be switched off under Brand Profile.',
+      'Fixed: a new “My First Project” kept appearing by itself whenever the project list failed to load. Klientic no longer creates projects on its own; only you do.',
+    ],
+  },
+  {
     version: '1.4.0',
     date: '2026-11-25',
     title: 'Quick clicks keep every star and folder move',

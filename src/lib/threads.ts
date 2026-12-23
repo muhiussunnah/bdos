@@ -55,6 +55,12 @@ export function buildThreads(messages: Message[], leadById: Record<string, Lead>
   return threads.sort((a, b) => Math.min(stamp(b.last), now) - Math.min(stamp(a.last), now));
 }
 
+/** The AI draft waiting on an incoming email (drafts from before 1.4.1 have no `draft_at` and are ignored). */
+export function draftOf(m: Message | null | undefined): { body: string; check: string } | null {
+  const meta = (m?.ai_meta || {}) as { draft?: { body?: string } | null; draft_at?: string; draft_check?: string | null };
+  return meta.draft_at && meta.draft?.body ? { body: meta.draft.body, check: meta.draft_check || '' } : null;
+}
+
 export function stamp(m: Message): number {
   return new Date(m.sent_at || m.scheduled_at || m.created_at).getTime();
 }
