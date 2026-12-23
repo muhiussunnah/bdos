@@ -8,6 +8,7 @@ import { useApp } from '@/components/providers/AppProvider';
 import { useDialogs } from '@/components/providers/DialogProvider';
 import { Card, Thinking } from '@/components/ui';
 import { BrandTab } from '@/components/settings/BrandTab';
+import { ModelPicker, useModels, forgetModels } from '@/components/ModelPicker';
 import { SecretInput } from '@/components/SecretInput';
 import { PROVIDERS, LANGS, type ProviderKey } from '@/lib/constants';
 import { sendersFrom } from '@/lib/email/resend';
@@ -69,7 +70,10 @@ function AITab({ secrets, reload }: { secrets: Secrets; reload: () => void }) {
     toast.success('Default model updated');
   }
 
-  const modelsFor = PROVIDERS.find((p) => p.key === defProvider)?.models || [];
+  const info = PROVIDERS.find((p) => p.key === defProvider)!;
+  const list = useModels(defProvider, '', secrets[defProvider]?.hint || '');
+  const models = list.models.length ? list.models : info.models.map((id) => ({ id, name: id }));
+  const gone = list.models.length > 0 && !list.models.some((m) => m.id === defModel);
 
   return (
     <div className="space-y-4">
@@ -81,15 +85,11 @@ function AITab({ secrets, reload }: { secrets: Secrets; reload: () => void }) {
               {PROVIDERS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
             </select></div>
           <div className="field !mb-0"><label>Model</label>
-            <select className="input" value={defModel} onChange={(e) => saveDefaults(defProvider, e.target.value)}>
-              {modelsFor.map((m) => <option key={m} value={m}>{m}</option>)}
-              {defProvider === 'openrouter' && <option value={defModel}>{defModel} (custom)</option>}
-            </select></div>
+            <ModelPicker label="Default model" value={defModel} onChange={(id) => saveDefaults(defProvider, id)} models={models} loading={list.loading} /></div>
         </div>
-        {defProvider === 'openrouter' && (
-          <input className="input mt-2" placeholder="Or type any OpenRouter model id…" defaultValue={defModel}
-            onBlur={(e) => e.target.value && saveDefaults(defProvider, e.target.value)} />
-        )}
+        {!secrets[defProvider]?.has && <p className="hint">Add the {info.label} key below, otherwise the agent cannot use this provider.</p>}
+        {list.error && <p className="hint" style={{ color: 'var(--red)' }}>{list.error}</p>}
+        {gone && <p className="hint" style={{ color: 'var(--amber)' }}>{defModel} is not in the list {info.label} offers now. Pick another model.</p>}
       </Card>
 
       {PROVIDERS.map((p) => <ProviderCard key={p.key} provider={p} state={secrets[p.key]} reload={reload} />)}
@@ -102,10 +102,14 @@ function ProviderCard({ provider, state, reload }: { provider: (typeof PROVIDERS
   const { confirm } = useDialogs();
   const saved = state?.key || '';
   const [key, setKey] = useState(saved);
-  const [model, setModel] = useState(provider.models[0]);
+  const [picked, setModel] = useState('');
   const [busy, setBusy] = useState<'save' | 'test' | 'remove' | null>(null);
   useEffect(() => { setKey(saved); }, [saved]);
   const dirty = key.trim() !== saved;
+  // a pasted key is checked right away: the provider lists its models before anything is saved
+  const list = useModels(provider.key, dirty && key.trim().length > 15 ? key.trim() : '', state?.hint || '');
+  const models = list.models.length ? list.models : provider.models.map((id) => ({ id, name: id }));
+  const model = picked || provider.models.find((id) => models.some((m) => m.id === id)) || models[0].id;
 
   async function save() {
     if (!key.trim()) return toast.error('Paste a key first');
@@ -113,6 +117,7 @@ function ProviderCard({ provider, state, reload }: { provider: (typeof PROVIDERS
     const { error } = await supabase.from('user_secrets').upsert({ owner_id: user.id, provider: provider.key, api_key: key.trim(), updated_at: new Date().toISOString() });
     setBusy(null);
     if (error) return toast.error(error.message);
+    forgetModels(provider.key);
     toast.success(`${provider.label} key saved`); reload();
   }
 
@@ -122,6 +127,7 @@ function ProviderCard({ provider, state, reload }: { provider: (typeof PROVIDERS
     const { error } = await supabase.from('user_secrets').delete().eq('owner_id', user.id).eq('provider', provider.key);
     setBusy(null);
     if (error) return toast.error(error.message);
+    forgetModels(provider.key);
     toast.success(`${provider.label} key removed`); setKey(''); reload();
   }
 
@@ -148,11 +154,16 @@ function ProviderCard({ provider, state, reload }: { provider: (typeof PROVIDERS
       <div className="flex flex-wrap items-end gap-2">
         <div className="field !mb-0 flex-1 min-w-[240px]"><label>API key {state?.has && <span className="text-faint">· saved {state.hint}</span>}{dirty && <span className="text-accent"> · unsaved change</span>}</label>
           <SecretInput value={key} onChange={setKey} placeholder={provider.placeholder} saved={state?.has} onRemove={remove} /></div>
-        <div className="field !mb-0 w-40"><label>Test model</label>
-          <select className="input" value={model} onChange={(e) => setModel(e.target.value)}>{provider.models.map((m) => <option key={m}>{m}</option>)}</select></div>
+        <div className="field !mb-0 w-64"><label>Test model</label>
+          <ModelPicker label={`${provider.label} test model`} value={model} onChange={setModel} models={models} loading={list.loading} /></div>
         <button onClick={test} disabled={!!busy || !key.trim()} className="btn btn-ghost">{busy === 'test' ? <Loader2 size={14} className="animate-spin" /> : 'Test'}</button>
         <button onClick={save} disabled={!!busy || !dirty || !key.trim()} className="btn btn-accent">{busy === 'save' ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Save</button>
       </div>
+      {(state?.has || dirty) && (
+        <p className="hint" style={list.error ? { color: 'var(--red)' } : undefined}>
+          {list.loading ? 'Loading models…' : list.error || (list.models.length ? `${list.models.length} models available from ${provider.label}` : '')}
+        </p>
+      )}
     </Card>
   );
 }

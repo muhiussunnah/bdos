@@ -6,7 +6,8 @@ import { Plus, FolderKanban, Check, Loader2, Star, Trash2 } from 'lucide-react';
 import { useApp } from '@/components/providers/AppProvider';
 import { useDialogs } from '@/components/providers/DialogProvider';
 import { Card, Modal, EmptyState } from '@/components/ui';
-import { LANGS, PROVIDERS } from '@/lib/constants';
+import { LANGS, PROVIDERS, type ProviderKey } from '@/lib/constants';
+import { ModelPicker, useModels } from '@/components/ModelPicker';
 import type { Project } from '@/lib/types';
 
 const COLORS = ['#A435E8', '#E0457E', '#2563EB', '#16A34A', '#E08C1F', '#0EA5E9', '#8B5CF6'];
@@ -58,6 +59,11 @@ export default function ProjectsPage() {
 }
 
 function ProjectModal({ project, onClose, onSaved }: { project: Project | null; onClose: () => void; onSaved: () => void }) {
+  // the override runs on the workspace's provider, so only its models are offered
+  const { settings } = useApp();
+  const provider = (settings?.default_provider as ProviderKey) || 'openai';
+  const list = useModels(provider, '');
+  const models = list.models.length ? list.models : (PROVIDERS.find((p) => p.key === provider)?.models || []).map((id) => ({ id, name: id }));
   const { user, supabase, projects, setProjectId } = useApp();
   const { confirm } = useDialogs();
   const [f, setF] = useState<Partial<Project>>(project || {
@@ -109,7 +115,6 @@ function ProjectModal({ project, onClose, onSaved }: { project: Project | null; 
     toast.success('Project deleted'); onSaved();
   }
 
-  const allModels = PROVIDERS.flatMap((p) => p.models);
 
   return (
     <Modal open onClose={onClose} title={project ? 'Edit project' : 'New project'} wide>
@@ -126,7 +131,7 @@ function ProjectModal({ project, onClose, onSaved }: { project: Project | null; 
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="field"><label>Follow-up cadence (days)</label><input className="input" value={followDays} onChange={(e) => setFollowDays(e.target.value)} placeholder="3, 7, 21" /></div>
-        <div className="field"><label>Model override (optional)</label><select className="input" value={f.ai_model || ''} onChange={(e) => set('ai_model', e.target.value)}><option value="">Use workspace default</option>{allModels.map((m) => <option key={m} value={m}>{m}</option>)}</select></div>
+        <div className="field"><label>Model override (optional)</label><ModelPicker label="Model override" value={f.ai_model || ''} onChange={(id) => set('ai_model', id)} models={models} loading={list.loading} noneLabel="Use workspace default" /></div>
       </div>
       <div className="field"><label>Colour</label><div className="flex gap-2">{COLORS.map((c) => (
         <button key={c} onClick={() => set('color', c)} className={`h-8 w-8 rounded-lg transition ${f.color === c ? 'ring-2 ring-offset-2 ring-offset-surface' : ''}`} style={{ background: c, boxShadow: f.color === c ? `0 0 0 2px ${c}` : undefined }} />

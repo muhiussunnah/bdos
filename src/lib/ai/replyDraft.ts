@@ -27,7 +27,6 @@ const COLS = 'id, project_id, lead_id, direction, subject, body, created_at, fro
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 const fresh = (m: { body: string | null }) => splitQuoted(m.body).fresh.trim();
 const words = (s: string) => new Set(s.toLowerCase().match(/\p{L}{4,}/gu) || []);
-const isAnswerSubject = (s: string | null) => /^\s*(re|sv|aw|vs)\s*:/i.test(s || '');
 
 /** Mail no person wrote: nothing to draft an answer to. */
 export function isAutomatedMail(subject: string | null, from: string | null, headers?: Record<string, string> | null): boolean {
@@ -41,9 +40,9 @@ export function isAutomatedMail(subject: string | null, from: string | null, hea
 async function pastAnswers(db: SupabaseClient, ownerId: string, incoming: Row): Promise<{ they: string; we: string }[]> {
   const { data } = await db.from('messages').select(COLS)
     .eq('owner_id', ownerId).eq('direction', 'outbound').eq('status', 'sent')
-    .eq('ai_meta->>manual', 'true').in('ai_meta->>mode', ['reply', 'compose'])
+    .eq('ai_meta->>manual', 'true').eq('ai_meta->>mode', 'reply')
     .order('created_at', { ascending: false }).limit(100);
-  const sent = ((data || []) as Row[]).filter((m) => (m.ai_meta as { mode?: string; logged?: boolean }).mode === 'reply' || isAnswerSubject(m.subject));
+  const sent = (data || []) as Row[];
   if (!sent.length) return [];
 
   const replyTo = (m: Row) => (m.ai_meta as { reply_to?: string }).reply_to || '';

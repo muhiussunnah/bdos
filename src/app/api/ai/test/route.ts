@@ -15,7 +15,7 @@ export async function POST(req: Request) {
     const out = await complete({
       provider: provider as ProviderKey, model, apiKey,
       messages: [{ role: 'user', content: 'Reply with exactly the word: ok' }],
-      maxTokens: 8, temperature: 0,
+      maxTokens: 32,
     });
     return ok({ ok: true, sample: out.trim().slice(0, 40) });
   } catch (e) {

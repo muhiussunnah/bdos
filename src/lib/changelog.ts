@@ -27,6 +27,20 @@ export interface ChangeEntry {
 /** Newest first. Versions follow the rolling scheme above. */
 export const CHANGELOG: ChangeEntry[] = [
   {
+    version: '1.4.2',
+    date: '2026-12-23',
+    title: 'Every current AI model · Anthropic keys work again',
+    tag: 'fix',
+    notes: [
+      'Settings → AI Providers now asks each provider for its models, so all current ones are listed (hundreds on OpenRouter) and new ones appear by themselves. Search the list, or type any model id.',
+      'A pasted key is checked right away: you see how many models it gives, or the provider’s reason why not, before you save.',
+      'Fixed: testing an Anthropic key always failed because the three models on offer had been retired by Anthropic. The current Claude models are used now, and newer models no longer reject the request.',
+      'Errors from a provider say what to do (wrong key, no credit, model not available).',
+      'The model override on a project offers the models of your default provider.',
+      'Reply drafts learn from your latest 100 answers, also when you have written many first emails by hand since.',
+    ],
+  },
+  {
     version: '1.4.1',
     date: '2026-12-23',
     title: 'Brand Profile · AI drafts for replies · no more automatic projects',
